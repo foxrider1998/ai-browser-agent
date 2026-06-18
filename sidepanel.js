@@ -21,9 +21,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let isRunning = false;
   let shouldStop = false;
-  let chatHistory = []; // To keep memory of what it has done
+  let chatHistory = []; 
 
-  // Load settings
   chrome.storage.local.get(['baseUrl', 'apiKey', 'model'], (result) => {
     if (result.baseUrl) settings.baseUrl = result.baseUrl;
     if (result.apiKey) settings.apiKey = result.apiKey;
@@ -85,7 +84,6 @@ document.addEventListener('DOMContentLoaded', () => {
     userInput.value = '';
     addMessage('User', `Goal: ${instruction}`);
     
-    // Reset state for new run
     isRunning = true;
     shouldStop = false;
     chatHistory = []; 
@@ -95,6 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let steps = 0;
     const MAX_STEPS = 10;
+    let errorScreenshot = null;
 
     try {
       while (isRunning && !shouldStop && steps < MAX_STEPS) {
@@ -104,38 +103,50 @@ document.addEventListener('DOMContentLoaded', () => {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (!tab) throw new Error("No active tab");
 
-        // 1. Observation: Inject content script to get page context
         const [{ result: pageContext }] = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
           func: extractPageContext
         });
 
-        // 2. Think: Call API with Goal, Memory, and Observation
-        const actionResponse = await callAIPlanner(instruction, pageContext);
+        const actionResponse = await callAIPlanner(instruction, pageContext, errorScreenshot);
+        errorScreenshot = null; // Reset it after sending
         
-        // 3. Log thought
         if (actionResponse.thought) {
           addMessage('Agent (Thought)', actionResponse.thought);
         }
 
-        // 4. Action: Handle the action returned by AI
         if (actionResponse && actionResponse.action) {
           if (actionResponse.action === 'done') {
             addMessage('Agent', actionResponse.message || "Goal accomplished!");
-            break; // Exit loop
+            break; 
           } else {
             addMessage('Agent', `Executing: ${actionResponse.action} on ${actionResponse.selector || 'page'}`);
-            await executeActionOnPage(tab.id, actionResponse);
             
-            // Add to history
-            chatHistory.push({
-              step: steps,
-              thought: actionResponse.thought,
-              action_taken: actionResponse.action,
-              target: actionResponse.selector
-            });
+            try {
+              await executeActionOnPage(tab.id, actionResponse);
+              chatHistory.push({
+                step: steps,
+                thought: actionResponse.thought,
+                action_taken: actionResponse.action,
+                target: actionResponse.selector,
+                status: 'SUCCESS'
+              });
+            } catch (err) {
+              addMessage('System', `Action failed: ${err.message}. Capturing screenshot for AI...`);
+              
+              // Capture screenshot to send on the next loop
+              errorScreenshot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 50 });
+              
+              chatHistory.push({
+                step: steps,
+                thought: actionResponse.thought,
+                action_taken: actionResponse.action,
+                target: actionResponse.selector,
+                status: `FAILED: ${err.message}`
+              });
+            }
 
-            // Wait 2 seconds for page to react/load before next observation
+            // Wait 2 seconds for page to react
             await new Promise(r => setTimeout(r, 2000));
           }
         } else {
@@ -158,9 +169,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // This function runs in the context of the web page
   function extractPageContext() {
-    // Simplify the DOM to only interactive elements to save tokens
     const interactiveElements = document.querySelectorAll('button, a, input, select, textarea, [role="button"], [role="combobox"], [role="option"], [role="menuitem"], [tabindex]:not([tabindex="-1"])');
     const elementsData = [];
     
@@ -169,7 +178,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!el.id) el.id = id;
       
       const rect = el.getBoundingClientRect();
-      // Only get visible elements
       if (rect.width > 0 && rect.height > 0 && window.getComputedStyle(el).visibility !== 'hidden') {
         const tag = el.tagName.toLowerCase();
         let inputValue = undefined;
@@ -199,7 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  async function callAIPlanner(goal, pageContext) {
+  async function callAIPlanner(goal, pageContext, errorScreenshotDataUrl) {
     const endpoint = `${settings.baseUrl.replace(/\/$/, '')}/chat/completions`;
     
     const systemPrompt = `You are an Autonomous Web Agent (Planner & Executor).
@@ -208,8 +216,9 @@ You are in a loop: Observation -> Thought -> Action.
 
 You will receive:
 1. User's Goal
-2. Memory (Previous steps taken)
+2. Memory (Previous steps taken and their SUCCESS/FAILED status)
 3. Observation (Current URL, Title, and Accessibility Tree of interactive elements)
+4. Context Info (If the previous action failed, you will receive a screenshot to help you understand why).
 
 You must analyze the Observation, consider what you have done in the Memory, and decide the ONE NEXT ATOMIC ACTION to take.
 CRITICAL RULE: Do NOT fill in or type into fields that already have a value (where is_empty is false) unless the user explicitly requested it. Focus on filling the empty fields.
@@ -217,18 +226,38 @@ CRITICAL RULE: For custom dropdowns/comboboxes, be aware that some require you t
 
 Respond ONLY with a JSON object in this format (no markdown, no extra text):
 {
-  "thought": "Your chain of thought. What do you see? What did you just do? What should you do next?",
+  "thought": "Your chain of thought. What do you see? What did you just do? Did it fail? What should you do next?",
   "action": "click" | "type" | "scroll" | "done",
   "selector": "The EXACT id of the target element from the a11y_tree, e.g. 'agent-el-3'",
   "value": "Text to type (if action is 'type')",
   "message": "Final message to user if action is 'done'"
 }`;
 
-    const userPrompt = JSON.stringify({
+    const userPromptText = JSON.stringify({
       goal: goal,
       memory: chatHistory,
-      observation: pageContext
+      observation: pageContext,
+      info: errorScreenshotDataUrl ? "WARNING: Your previous action FAILED. Look at the attached screenshot to understand what the screen looks like and try a different approach." : "No errors."
     }, null, 2);
+
+    let messages = [
+      { role: 'system', content: systemPrompt }
+    ];
+
+    if (errorScreenshotDataUrl) {
+      messages.push({
+        role: 'user',
+        content: [
+          { type: 'text', text: userPromptText },
+          { type: 'image_url', image_url: { url: errorScreenshotDataUrl } }
+        ]
+      });
+    } else {
+      messages.push({
+        role: 'user',
+        content: userPromptText
+      });
+    }
 
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -238,10 +267,7 @@ Respond ONLY with a JSON object in this format (no markdown, no extra text):
       },
       body: JSON.stringify({
         model: settings.model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ],
+        messages: messages,
         response_format: { type: "json_object" },
         temperature: 0
       })
@@ -255,7 +281,6 @@ Respond ONLY with a JSON object in this format (no markdown, no extra text):
     const data = await response.json();
     let content = data.choices[0].message.content;
     
-    // Attempt to extract JSON if model wrapped it in markdown or added extra text
     const firstBrace = content.indexOf('{');
     const lastBrace = content.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace !== -1 && lastBrace >= firstBrace) {
@@ -266,7 +291,7 @@ Respond ONLY with a JSON object in this format (no markdown, no extra text):
   }
 
   async function executeActionOnPage(tabId, actionPayload) {
-    await chrome.scripting.executeScript({
+    const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tabId },
       func: (payload) => {
         const action = payload.action;
@@ -287,9 +312,9 @@ Respond ONLY with a JSON object in this format (no markdown, no extra text):
             el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
             el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
             el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+            return { success: true };
           } else {
-            console.error("Element not found: ", id);
-            alert("Agent Error: Element not found -> " + id);
+            return { success: false, error: "Element not found: " + id };
           }
         } else if (action === 'type') {
           if (el) {
@@ -302,17 +327,21 @@ Respond ONLY with a JSON object in this format (no markdown, no extra text):
             el.value = payload.value;
             el.dispatchEvent(new Event('input', { bubbles: true }));
             el.dispatchEvent(new Event('change', { bubbles: true }));
-            
-            // Optionally dispatch enter key if needed, or rely on next action
+            return { success: true };
           } else {
-            console.error("Element not found: ", id);
-            alert("Agent Error: Element not found -> " + id);
+            return { success: false, error: "Element not found: " + id };
           }
         } else if (action === 'scroll') {
           window.scrollBy({ top: 500, behavior: 'smooth' });
+          return { success: true };
         }
+        return { success: false, error: "Unknown action: " + action };
       },
       args: [actionPayload]
     });
+
+    if (result && !result.success) {
+      throw new Error(result.error);
+    }
   }
 });
