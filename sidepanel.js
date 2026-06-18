@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const baseUrlInput = document.getElementById('base-url');
   const apiKeyInput = document.getElementById('api-key');
   const modelNameInput = document.getElementById('model-name');
+  const maxStepsInput = document.getElementById('max-steps');
   
   const chatContainer = document.getElementById('messages');
   const loadingIndicator = document.getElementById('loading');
@@ -16,21 +17,24 @@ document.addEventListener('DOMContentLoaded', () => {
   let settings = {
     baseUrl: 'https://api.openai.com/v1',
     apiKey: '',
-    model: 'gpt-4o-mini'
+    model: 'gpt-4o-mini',
+    maxSteps: 10
   };
 
   let isRunning = false;
   let shouldStop = false;
   let chatHistory = []; 
 
-  chrome.storage.local.get(['baseUrl', 'apiKey', 'model'], (result) => {
+  chrome.storage.local.get(['baseUrl', 'apiKey', 'model', 'maxSteps'], (result) => {
     if (result.baseUrl) settings.baseUrl = result.baseUrl;
     if (result.apiKey) settings.apiKey = result.apiKey;
     if (result.model) settings.model = result.model;
+    if (result.maxSteps) settings.maxSteps = result.maxSteps;
 
     baseUrlInput.value = settings.baseUrl;
     apiKeyInput.value = settings.apiKey;
     modelNameInput.value = settings.model;
+    maxStepsInput.value = settings.maxSteps;
   });
 
   settingsBtn.addEventListener('click', () => {
@@ -41,6 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
     settings.baseUrl = baseUrlInput.value.trim() || 'https://api.openai.com/v1';
     settings.apiKey = apiKeyInput.value.trim();
     settings.model = modelNameInput.value.trim() || 'gpt-4o-mini';
+    settings.maxSteps = parseInt(maxStepsInput.value, 10) || 10;
 
     chrome.storage.local.set(settings, () => {
       settingsPanel.classList.add('hidden');
@@ -92,7 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loadingIndicator.classList.remove('hidden');
 
     let steps = 0;
-    const MAX_STEPS = 10;
+    const MAX_STEPS = parseInt(settings.maxSteps, 10) || 10;
     let errorScreenshot = null;
 
     try {
