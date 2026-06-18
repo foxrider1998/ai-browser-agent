@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>AI Browser Agent</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <div class="header">
+    <h2>Do Browser: AI Agent</h2>
+    <button id="settings-btn" title="Settings">⚙️</button>
+  </div>
+  
+  <div id="settings-panel" class="hidden">
+    <h3>Settings</h3>
+    <div class="input-group">
+      <label>Base URL (e.g. https://api.openai.com/v1)</label>
+      <input type="text" id="base-url" placeholder="https://api.openai.com/v1" />
+    </div>
+    <div class="input-group">
+      <label>API Key</label>
+      <input type="password" id="api-key" placeholder="sk-..." />
+    </div>
+    <div class="input-group">
+      <label>Model</label>
+      <input type="text" id="model-name" placeholder="gpt-4o-mini" value="gpt-4o-mini" />
+    </div>
+    <button id="save-settings-btn">Save</button>
+  </div>
+
+  <div id="chat-container">
+    <div id="messages"></div>
+    <div id="loading" class="hidden">Thinking...</div>
+  </div>
+
+  <div class="input-area">
+    <textarea id="user-input" placeholder="What should I do on this page?"></textarea>
+    <div class="action-buttons">
+      <button id="send-btn">Start</button>
+      <button id="stop-btn" class="hidden" style="background-color: #cc0000;">Stop</button>
+    </div>
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>
