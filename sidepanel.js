@@ -293,48 +293,89 @@ Respond ONLY with a JSON object in this format (no markdown, no extra text):
   async function executeActionOnPage(tabId, actionPayload) {
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tabId },
-      func: (payload) => {
+      func: async (payload) => {
         const action = payload.action;
         const selectorStr = payload.selector || '';
         const id = selectorStr.startsWith('#') ? selectorStr.slice(1) : selectorStr;
         
         const el = document.getElementById(id);
         
-        if (action === 'click') {
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            const oldOutline = el.style.outline;
-            el.style.outline = '3px solid red';
-            setTimeout(() => { if(el) el.style.outline = oldOutline; }, 1000);
-            
-            el.click();
-            el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-            el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-            el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-            return { success: true };
-          } else {
-            return { success: false, error: "Element not found: " + id };
-          }
-        } else if (action === 'type') {
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            const oldOutline = el.style.outline;
-            el.style.outline = '3px solid blue';
-            setTimeout(() => { if(el) el.style.outline = oldOutline; }, 1000);
-
-            el.focus();
-            el.value = payload.value;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            return { success: true };
-          } else {
-            return { success: false, error: "Element not found: " + id };
-          }
-        } else if (action === 'scroll') {
+        if (action === 'scroll') {
           window.scrollBy({ top: 500, behavior: 'smooth' });
           return { success: true };
         }
+
+        if (!el) {
+          return { success: false, error: "Element not found: " + id };
+        }
+
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        
+        // Setup fake cursor
+        let cursor = document.getElementById('agent-fake-cursor');
+        if (!cursor) {
+          cursor = document.createElement('div');
+          cursor.id = 'agent-fake-cursor';
+          cursor.style.position = 'fixed';
+          cursor.style.width = '24px';
+          cursor.style.height = '24px';
+          cursor.style.zIndex = '999999';
+          cursor.style.pointerEvents = 'none';
+          cursor.style.transition = 'all 0.5s ease-out';
+          cursor.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5.5 3.21V20.8C5.5 21.45 6.27 21.79 6.75 21.36L11.44 17.06C11.64 16.88 11.9 16.78 12.18 16.78H18.5C19.14 16.78 19.48 16.02 19.05 15.54L6.75 2.5C6.31 2.02 5.5 2.33 5.5 3.21Z" fill="black" stroke="white" stroke-width="2"/></svg>';
+          // Start cursor at bottom right
+          cursor.style.top = window.innerHeight + 'px';
+          cursor.style.left = window.innerWidth + 'px';
+          document.body.appendChild(cursor);
+          // Force reflow
+          cursor.getBoundingClientRect();
+        }
+
+        const rect = el.getBoundingClientRect();
+        const targetX = rect.left + rect.width / 2;
+        const targetY = rect.top + rect.height / 2;
+        
+        cursor.style.left = targetX + 'px';
+        cursor.style.top = targetY + 'px';
+
+        // Wait for cursor animation
+        await new Promise(r => setTimeout(r, 600));
+
+        // Hover effect (ripple)
+        let ripple = document.createElement('div');
+        ripple.style.position = 'fixed';
+        ripple.style.width = '20px';
+        ripple.style.height = '20px';
+        ripple.style.borderRadius = '50%';
+        ripple.style.backgroundColor = 'rgba(0, 102, 204, 0.5)';
+        ripple.style.zIndex = '999998';
+        ripple.style.pointerEvents = 'none';
+        ripple.style.left = (targetX - 10) + 'px';
+        ripple.style.top = (targetY - 10) + 'px';
+        ripple.style.transition = 'all 0.3s ease-out';
+        document.body.appendChild(ripple);
+        
+        setTimeout(() => {
+          ripple.style.transform = 'scale(3)';
+          ripple.style.opacity = '0';
+        }, 10);
+        setTimeout(() => ripple.remove(), 300);
+
+        if (action === 'click') {
+          el.click();
+          el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+          el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+          el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+          return { success: true };
+        } else if (action === 'type') {
+          el.focus();
+          el.value = payload.value;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return { success: true };
+        }
+
         return { success: false, error: "Unknown action: " + action };
       },
       args: [actionPayload]
