@@ -200,6 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
           name: (el.innerText || el.getAttribute('aria-label') || el.placeholder || '').trim().substring(0, 50),
           value: inputValue,
           is_empty: isEmpty,
+          is_disabled: el.disabled || el.getAttribute('aria-disabled') === 'true',
           center_point: [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)]
         });
       }
@@ -208,6 +209,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return {
       title: document.title,
       url: window.location.href,
+      page_text: document.body.innerText.substring(0, 4000),
       a11y_tree: elementsData
     };
   }
@@ -222,7 +224,7 @@ You are in a loop: Observation -> Thought -> Action.
 You will receive:
 1. User's Goal
 2. Memory (Previous steps taken and their SUCCESS/FAILED status)
-3. Observation (Current URL, Title, and Accessibility Tree of interactive elements)
+3. Observation (Current URL, Title, full Page Text to read validation errors/content, and Accessibility Tree of interactive elements)
 4. Context Info (If the previous action failed, you will receive a screenshot to help you understand why).
 
 You must analyze the Observation, consider what you have done in the Memory, and decide the ONE NEXT ATOMIC ACTION to take.
