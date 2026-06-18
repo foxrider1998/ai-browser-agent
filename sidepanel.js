@@ -161,7 +161,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // This function runs in the context of the web page
   function extractPageContext() {
     // Simplify the DOM to only interactive elements to save tokens
-    const interactiveElements = document.querySelectorAll('button, a, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])');
+    const interactiveElements = document.querySelectorAll('button, a, input, select, textarea, [role="button"], [role="combobox"], [role="option"], [role="menuitem"], [tabindex]:not([tabindex="-1"])');
     const elementsData = [];
     
     interactiveElements.forEach((el, index) => {
@@ -213,6 +213,7 @@ You will receive:
 
 You must analyze the Observation, consider what you have done in the Memory, and decide the ONE NEXT ATOMIC ACTION to take.
 CRITICAL RULE: Do NOT fill in or type into fields that already have a value (where is_empty is false) unless the user explicitly requested it. Focus on filling the empty fields.
+CRITICAL RULE: For custom dropdowns/comboboxes, be aware that some require you to 'type' to search for an option, while others just require a 'click' to open the menu, followed by a 'click' on the option element (which might appear as role='option' after opening).
 
 Respond ONLY with a JSON object in this format (no markdown, no extra text):
 {
